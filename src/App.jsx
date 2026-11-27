@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import Topbar from './components/Topbar.jsx';
 import AddReviewModal from './components/AddReviewModal.jsx';
@@ -8,34 +8,28 @@ import ReviewsPage from './pages/ReviewsPage.jsx';
 import TopicsPage from './pages/TopicsPage.jsx';
 import { api } from './services/api.js';
 
-const pageTitles = {
-  overview: 'Обзор',
-  reviews: 'Все отзывы',
-  topics: 'Проблемные темы',
-  manual: 'На проверке',
-};
+function calculateTopics(reviews) {
+  const grouped = new Map();
+  reviews.filter((review) => review.sentiment === 'negative').forEach((review) => {
+    const key = `${review.category}::${review.branch}`;
+    const item = grouped.get(key) || { name: review.category, branch: review.branch, count: 0 };
+    item.count += 1;
+    grouped.set(key, item);
+  });
 
-function calculateStats(reviews) {
-  const categories = new Map();
-  reviews.forEach((review) => categories.set(review.category, (categories.get(review.category) || 0) + 1));
-  const repeated = [...categories.values()].filter((count) => count > 1).length;
+  // Единичная жалоба — сигнал для карточки отзыва, но ещё не системная проблема.
+  return [...grouped.values()]
+    .filter((item) => item.count >= 2)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'));
+}
+
+function calculateStats(reviews, topics) {
   return {
     total: reviews.length,
     attention: reviews.filter((review) => review.status !== 'done' && (review.critical || review.sentiment === 'negative')).length,
-    repeated,
-    manual: reviews.filter((review) => review.status === 'manual').length,
+    repeated: topics.length,
+    lowConfidence: reviews.filter((review) => review.status !== 'done' && review.classificationSource === 'ai' && review.confidence < 70).length,
   };
-}
-
-function calculateTopics(reviews) {
-  const grouped = new Map();
-  reviews.forEach((review) => {
-    const item = grouped.get(review.category) || { name: review.category, count: 0, negative: 0 };
-    item.count += 1;
-    if (review.sentiment === 'negative') item.negative += 1;
-    grouped.set(review.category, item);
-  });
-  return [...grouped.values()].filter((item) => item.negative > 0).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ru'));
 }
 
 function calculateSentiment(reviews) {
@@ -53,7 +47,7 @@ function calculateSentiment(reviews) {
 }
 
 function exportReviews(reviews) {
-  const fields = ['id', 'date', 'source', 'branch', 'text', 'category', 'sentiment', 'confidence', 'status'];
+  const fields = ['id', 'date', 'source', 'branch', 'text', 'sourceUrl', 'category', 'sentiment', 'confidence', 'critical', 'reason', 'classificationSource', 'aiModel', 'status'];
   const rows = [fields, ...reviews.map((review) => fields.map((field) => review[field] ?? ''))];
   const csv = `\uFEFF${rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(';')).join('\r\n')}`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -72,6 +66,7 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState('Все');
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reclassifying, setReclassifying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [toast, setToast] = useState('');
@@ -80,7 +75,7 @@ export default function App() {
   const showToast = useCallback((message) => {
     setToast(message);
     window.clearTimeout(showToast.timeoutId);
-    showToast.timeoutId = window.setTimeout(() => setToast(''), 2800);
+    showToast.timeoutId = window.setTimeout(() => setToast(''), 3500);
   }, []);
 
   const loadReviews = useCallback(async () => {
@@ -99,8 +94,13 @@ export default function App() {
 
   useEffect(() => { loadReviews(); }, [loadReviews]);
 
-  const stats = useMemo(() => calculateStats(reviews), [reviews]);
+  // Each page is a new view: do not carry the previous page's scroll offset.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
+
   const topics = useMemo(() => calculateTopics(reviews), [reviews]);
+  const stats = useMemo(() => calculateStats(reviews, topics), [reviews, topics]);
   const sentiment = useMemo(() => calculateSentiment(reviews), [reviews]);
   const selectedReview = reviews.find((review) => review.id === selectedId) || null;
 
@@ -108,7 +108,7 @@ export default function App() {
     try {
       const updated = await api.updateStatus(id, status);
       setReviews((current) => current.map((review) => review.id === id ? updated : review));
-      showToast(status === 'manual' ? 'Отзыв отправлен на проверку.' : status === 'done' ? 'Отзыв отмечен как обработанный.' : 'Отзыв возвращён в новые.');
+      showToast(status === 'done' ? 'Отзыв отмечен как обработанный.' : 'Отзыв возвращён в новые.');
     } catch (error) {
       showToast(error.message);
     }
@@ -118,7 +118,7 @@ export default function App() {
     try {
       const updated = await api.updateCategory(id, category);
       setReviews((current) => current.map((review) => (review.id === id ? updated : review)));
-      showToast(`Категория изменена на «${category}».`);
+      showToast(`Категория изменена на «${category}». Ручная правка сохранена.`);
     } catch (error) {
       showToast(error.message);
     }
@@ -145,9 +145,28 @@ export default function App() {
       setSelectedId(review.id);
       setPage('reviews');
       setSelectedCategory('Все');
-      showToast('Отзыв добавлен. Категория определена предварительно.');
+      showToast(review.critical
+        ? 'Отзыв добавлен. ИИ отметил критичный сигнал — проверьте исходный текст.'
+        : review.confidence < 70
+          ? 'Отзыв добавлен. У ИИ низкая уверенность — проверьте результат классификации.'
+          : 'Отзыв добавлен и классифицирован с помощью ИИ.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleReclassify() {
+    setReclassifying(true);
+    try {
+      const result = await api.reclassifyReviews();
+      setReviews(result.reviews);
+      showToast(result.processed > 0
+        ? `ИИ проанализировал ${result.processed} отзывов. Модель: ${result.model}.`
+        : 'Нет отзывов для повторной классификации: все категории уже исправлены вручную.');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setReclassifying(false);
     }
   }
 
@@ -171,7 +190,7 @@ export default function App() {
       );
     }
     if (page === 'overview') {
-      return <OverviewPage reviews={reviews} stats={stats} topics={topics} sentiment={sentiment} onOpenReviews={() => setPage('reviews')} onSelectReview={(id) => { setSelectedId(id); setPage('reviews'); }} />;
+      return <OverviewPage reviews={reviews} stats={stats} topics={topics} sentiment={sentiment} onOpenReviews={() => setPage('reviews')} onSelectReview={(id) => { setSelectedId(id); setPage('reviews'); }} onReclassify={handleReclassify} reclassifying={reclassifying} />;
     }
     if (page === 'topics') {
       return <TopicsPage reviews={reviews} topics={topics} onShowReviews={openCategory} />;
@@ -186,7 +205,6 @@ export default function App() {
         onStatusChange={handleStatusChange}
         onCategoryChange={handleCategoryChange}
         onDelete={handleDeleteReview}
-        initialStatus={page === 'manual' ? 'manual' : 'Все'}
         initialCategory={selectedCategory}
         onExport={() => exportReviews(reviews)}
       />
@@ -195,12 +213,12 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar page={page} onNavigate={(next) => { setPage(next); setSelectedCategory('Все'); }} manualCount={stats.manual} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+      <Sidebar page={page} onNavigate={(next) => { setPage(next); setSelectedCategory('Все'); }} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       <div className="app-main">
         <Topbar onMenu={() => setMobileOpen(true)} onAdd={() => setModalOpen(true)} />
         <main className="main-content">
           {pageContent()}
-          {!loading && !loadError && <footer className="app-footer"><span>Dodo Pulse</span><span>Отзывы гостей и повторяющиеся темы</span><span>Тестовый набор; внешние источники пока не подключены</span></footer>}
+          {!loading && !loadError && <footer className="app-footer"><span>Dodo Pulse</span></footer>}
         </main>
       </div>
       <AddReviewModal open={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleAddReview} busy={saving} />

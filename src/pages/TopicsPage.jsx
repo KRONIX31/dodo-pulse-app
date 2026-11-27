@@ -7,25 +7,28 @@ export default function TopicsPage({ reviews, topics, onShowReviews }) {
         <div>
           <div className="eyebrow">Повторяющиеся обращения</div>
           <h1>Проблемные темы</h1>
-          <p>Какие ситуации повторяются и где они возникают чаще.</p>
+          <p>Показываем повторения в рамках одной пиццерии, а не делаем вывод по единичной жалобе.</p>
         </div>
       </div>
 
-      {topics.length === 0 ? <div className="empty-state empty-large">Пока недостаточно отзывов, чтобы выделить темы.</div> : (
+      {topics.length === 0 ? <div className="empty-state empty-large">Пока нет тем, по которым набралось хотя бы два негативных отзыва в одной пиццерии.</div> : (
         <div className="topic-cards-grid">
           {topics.map((topic) => {
-            const examples = reviews.filter((review) => review.category === topic.name).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 2);
-            const branches = [...new Set(reviews.filter((review) => review.category === topic.name).map((review) => review.branch))];
+            const examples = reviews
+              .filter((review) => review.category === topic.name && review.branch === topic.branch && review.sentiment === 'negative')
+              .sort((a, b) => b.date.localeCompare(a.date))
+              .slice(0, 3);
+
             return (
-              <article className="topic-detail-card" key={topic.name}>
-                <div className="topic-detail-top"><span className="topic-kicker">ТЕМА</span><strong>{topic.count}</strong></div>
+              <article className="topic-detail-card" key={`${topic.name}-${topic.branch}`}>
+                <div className="topic-detail-top"><span className="topic-kicker">ПОВТОРЯЮЩАЯСЯ ТЕМА</span><strong>{topic.count}</strong></div>
                 <h2>{topic.name}</h2>
-                <p className="topic-branch-line">{branches.length ? branches.join(' · ') : 'Пиццерия не указана'}</p>
+                <p className="topic-branch-line">{topic.branch}</p>
                 <div className="topic-examples">
                   {examples.map((review) => (
                     <div className="topic-example" key={review.id}>
                       <p>«{review.text}»</p>
-                      <span>{review.branch} <i>·</i> {formatDate(review.date)}</span>
+                      <span>{formatDate(review.date)} <i>·</i> {review.source}</span>
                     </div>
                   ))}
                 </div>

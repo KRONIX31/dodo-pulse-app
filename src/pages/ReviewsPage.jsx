@@ -1,18 +1,24 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import ReviewCard from '../components/ReviewCard.jsx';
 import ReviewDetail from '../components/ReviewDetail.jsx';
 
 const ALL = 'Все';
 
-export default function ReviewsPage({ reviews, selectedId, onSelect, onStatusChange, onCategoryChange, onDelete, initialStatus = ALL, initialCategory = ALL, onExport }) {
+export default function ReviewsPage({ reviews, selectedId, onSelect, onStatusChange, onCategoryChange, onDelete, initialCategory = ALL, onExport }) {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState(ALL);
   const [branch, setBranch] = useState(ALL);
   const [category, setCategory] = useState(initialCategory);
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState(ALL);
   const [sentiment, setSentiment] = useState(ALL);
   const [sort, setSort] = useState('newest');
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(selectedId));
+
+  // Open the detail sheet when a review is selected from another page.
+  useEffect(() => {
+    if (selectedId != null) setMobileDetailOpen(true);
+  }, [selectedId]);
 
   const sources = useMemo(() => [ALL, ...new Set(reviews.map((item) => item.source).filter(Boolean))], [reviews]);
   const branches = useMemo(() => [ALL, ...new Set(reviews.map((item) => item.branch).filter(Boolean))], [reviews]);
@@ -36,12 +42,17 @@ export default function ReviewsPage({ reviews, selectedId, onSelect, onStatusCha
 
   const visibleSelectedReview = filtered.find((item) => item.id === selectedId) || filtered[0] || null;
 
+  function handleSelectReview(id) {
+    onSelect(id);
+    setMobileDetailOpen(true);
+  }
+
   return (
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">Обратная связь гостей</div>
-          <h1>{initialStatus === 'manual' ? 'На проверке' : 'Все отзывы'}</h1>
+          <div className="eyebrow">Отзывы посетителей</div>
+          <h1>Все отзывы</h1>
           <p>Найдите нужное обращение и посмотрите, что за ним стоит.</p>
         </div>
         <button className="button button-secondary" onClick={onExport}><Icon name="download" size={16} /> Выгрузить CSV</button>
@@ -72,8 +83,8 @@ export default function ReviewsPage({ reviews, selectedId, onSelect, onStatusCha
 
       <div className="list-toolbar">
         <div className="filter-tabs" role="tablist" aria-label="Статус отзывов">
-          {[ALL, 'new', 'manual', 'done'].map((item) => {
-            const label = item === ALL ? 'Все' : item === 'new' ? 'Новые' : item === 'manual' ? 'На проверке' : 'Обработанные';
+          {[ALL, 'new', 'done'].map((item) => {
+            const label = item === ALL ? 'Все' : item === 'new' ? 'Новые' : 'Обработанные';
             return <button key={item} className={status === item ? 'filter-tab active' : 'filter-tab'} onClick={() => setStatus(item)}>{label}</button>;
           })}
         </div>
@@ -93,11 +104,26 @@ export default function ReviewsPage({ reviews, selectedId, onSelect, onStatusCha
       <div className="reviews-layout">
         <div className="reviews-list">
           {filtered.map((review) => (
-            <ReviewCard key={review.id} review={review} selected={visibleSelectedReview?.id === review.id} onClick={() => onSelect(review.id)} />
+            <ReviewCard key={review.id} review={review} selected={visibleSelectedReview?.id === review.id} onClick={() => handleSelectReview(review.id)} />
           ))}
           {filtered.length === 0 && <div className="empty-state empty-large"><Icon name="search" size={24} /><strong>Ничего не найдено</strong><span>Попробуйте изменить запрос или фильтры.</span></div>}
         </div>
-        <ReviewDetail review={visibleSelectedReview} onStatusChange={onStatusChange} onCategoryChange={onCategoryChange} onDelete={onDelete} />
+        <div className={`detail-sheet ${mobileDetailOpen ? 'is-open' : ''}`}>
+          <button
+            className="detail-sheet-toggle"
+            type="button"
+            aria-expanded={mobileDetailOpen}
+            aria-controls="selected-review-details"
+            disabled={!visibleSelectedReview}
+            onClick={() => setMobileDetailOpen((open) => !open)}
+          >
+            <span>{visibleSelectedReview ? `Отзыв №${visibleSelectedReview.id}` : 'Выберите отзыв'}</span>
+            <Icon name="chevron" className={`detail-sheet-arrow ${mobileDetailOpen ? 'is-open' : ''}`} size={18} />
+          </button>
+          <div className="detail-sheet-content" id="selected-review-details">
+            <ReviewDetail review={visibleSelectedReview} onStatusChange={onStatusChange} onCategoryChange={onCategoryChange} onDelete={onDelete} />
+          </div>
+        </div>
       </div>
     </>
   );

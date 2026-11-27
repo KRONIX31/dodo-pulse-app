@@ -5,7 +5,10 @@ async function request(url, options = {}) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.message || 'Не удалось выполнить запрос.');
+    const error = new Error(payload.message || 'Не удалось выполнить запрос.');
+    error.status = response.status;
+    error.code = payload.code;
+    throw error;
   }
   return payload;
 }
@@ -21,6 +24,9 @@ export const api = {
       body: JSON.stringify(review),
     });
     return data.review;
+  },
+  async reclassifyReviews() {
+    return request('/api/reviews/reclassify', { method: 'POST', body: JSON.stringify({}) });
   },
   async updateStatus(id, status) {
     const data = await request(`/api/reviews/${id}`, {

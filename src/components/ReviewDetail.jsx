@@ -8,13 +8,15 @@ export default function ReviewDetail({ review, onStatusChange, onCategoryChange,
       <aside className="detail-panel detail-empty">
         <div className="detail-empty-icon"><Icon name="inbox" size={24} /></div>
         <strong>Выберите отзыв</strong>
-        <p>Здесь появится исходный текст, категория и текущий статус.</p>
+        <p>Здесь появится исходный текст, результат ИИ-классификации и текущий статус.</p>
       </aside>
     );
   }
 
   const sourceClass = ({ 'Яндекс Карты': 'yandex', '2ГИС': 'twogis', Приложение: 'app', Соцсети: 'social' })[review.source] || 'other';
   const sentiment = review.sentiment === 'positive' ? 'positive' : review.sentiment === 'negative' ? 'negative' : 'neutral';
+  const isAI = review.classificationSource === 'ai';
+  const isHuman = review.classificationSource === 'human';
 
   return (
     <aside className="detail-panel">
@@ -28,29 +30,42 @@ export default function ReviewDetail({ review, onStatusChange, onCategoryChange,
       </div>
 
       <div className="detail-original">
-        <div className="detail-section-label">Текст отзыва</div>
+        <div className="detail-section-label">Исходный текст</div>
         <p>«{review.text}»</p>
+        {review.sourceUrl && (
+          <a className="source-link" href={review.sourceUrl} target="_blank" rel="noreferrer">
+            <Icon name="arrow" size={14} /> Открыть исходный отзыв
+          </a>
+        )}
       </div>
 
       <div className="detail-facts">
         <div className="detail-fact"><span>Пиццерия</span><strong>{review.branch}</strong></div>
         <div className="detail-fact"><span>Тема</span><strong>{review.category}</strong></div>
         <div className="detail-fact"><span>Тональность</span><strong className={`sentiment-text ${sentiment}`}>{sentimentLabel(review.sentiment)}</strong></div>
+        <div className="detail-fact"><span>Критичный сигнал</span><strong className={review.critical ? 'sentiment-text negative' : ''}>{review.critical ? 'Да — проверьте оригинал' : 'Не выявлен'}</strong></div>
       </div>
 
       <div className="confidence-box">
         <div className="confidence-heading">
-          <div><strong>Уверенность классификации</strong><small>Оценка по найденным признакам</small></div>
-          <b>{review.confidence}%</b>
+          <div>
+            <strong>{isAI ? 'Уверенность ИИ-классификации' : isHuman ? 'Результат ручной проверки' : 'Предварительная классификация'}</strong>
+            <small>{isAI ? `Модель: ${review.aiModel || 'OpenRouter'}` : isHuman ? 'Категория изменена управляющим' : 'Старый результат до подключения ИИ'}</small>
+          </div>
+          <b>{isHuman ? '✓' : `${review.confidence ?? 0}%`}</b>
         </div>
-        <div className="confidence-track"><span style={{ width: `${review.confidence}%` }} /></div>
+        {!isHuman && <div className="confidence-track"><span style={{ width: `${Math.max(0, Math.min(100, review.confidence ?? 0))}%` }} /></div>}
         <p>{review.reason}</p>
+        {isAI && review.analyzedAt && <small className="analysis-timestamp">Проанализировано: {new Date(review.analyzedAt).toLocaleString('ru-RU')}</small>}
+        {!isAI && !isHuman && <div className="inline-warning"><Icon name="info" size={15} /> Запустите повторный анализ на странице «Обзор», чтобы обработать этот отзыв с помощью ИИ.</div>}
+        {review.critical && <div className="inline-warning"><Icon name="alert" size={15} /> Критичный сигнал нельзя считать подтверждённым фактом. Проверьте исходный отзыв.</div>}
+        {isAI && review.confidence < 70 && <div className="inline-warning"><Icon name="alert" size={15} /> Низкая уверенность модели. Результат стоит проверить по исходному тексту.</div>}
       </div>
 
       <div className="category-box">
         <div className="category-heading">
           <strong>Категория обращения</strong>
-          <small>Если тема определена неверно, выберите её вручную</small>
+          <small>При необходимости исправьте результат. Ручная правка сохранится при повторном анализе.</small>
         </div>
         <select
           className="category-select"
@@ -60,24 +75,14 @@ export default function ReviewDetail({ review, onStatusChange, onCategoryChange,
         >
           {CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
         </select>
-        {review.confidence < 70 && (
-          <div className="inline-warning">
-            <Icon name="alert" size={15} /> Классификатор не уверен в теме — проверьте категорию.
-          </div>
-        )}
       </div>
 
       <div className="detail-note">
         <Icon name="info" size={16} />
-        <span>Категория помогает быстрее разобрать обращение. Окончательное решение принимает управляющий.</span>
+        <span>ИИ помогает обнаружить повторяющиеся сигналы, но не принимает решение за управляющего. Критичные и неоднозначные отзывы нужно перепроверять по оригиналу.</span>
       </div>
 
       <div className="detail-actions">
-        {review.status !== 'manual' && review.status !== 'done' && (
-          <button className="button button-secondary full-width" onClick={() => onStatusChange(review.id, 'manual')}>
-            <Icon name="alert" size={16} /> Передать на проверку
-          </button>
-        )}
         {review.status !== 'done' && (
           <button className="button button-primary full-width" onClick={() => onStatusChange(review.id, 'done')}>
             <Icon name="check" size={16} /> Отметить обработанным
@@ -87,9 +92,6 @@ export default function ReviewDetail({ review, onStatusChange, onCategoryChange,
           <button className="button button-secondary full-width" onClick={() => onStatusChange(review.id, 'new')}>
             Вернуть в новые
           </button>
-        )}
-        {review.status === 'manual' && (
-          <div className="detail-status-hint"><Icon name="clock" size={15} /> Ожидает проверки управляющим</div>
         )}
       </div>
 
