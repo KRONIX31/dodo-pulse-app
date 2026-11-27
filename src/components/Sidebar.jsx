@@ -6,7 +6,7 @@ const items = [
   { id: 'topics', label: 'Проблемные темы', icon: 'layers' },
 ];
 
-export default function Sidebar({ page, onNavigate, manualCount, mobileOpen, onClose }) {
+export default function Sidebar({ page, onNavigate, mobileOpen, onClose }) {
   return (
     <>
       {mobileOpen && <button className="sidebar-backdrop" aria-label="Закрыть меню" onClick={onClose} />}
@@ -15,7 +15,7 @@ export default function Sidebar({ page, onNavigate, manualCount, mobileOpen, onC
           <div className="brand-mark">D</div>
           <div className="brand-copy">
             <strong>DODO PULSE</strong>
-            <span>ОТЗЫВЫ ГОСТЕЙ</span>
+            <span>АНАЛИЗ ОТЗЫВОВ</span>
           </div>
         </div>
 
@@ -31,14 +31,6 @@ export default function Sidebar({ page, onNavigate, manualCount, mobileOpen, onC
               <span>{item.label}</span>
             </button>
           ))}
-          <button
-            className={`nav-item ${page === 'manual' ? 'active' : ''}`}
-            onClick={() => { onNavigate('manual'); onClose?.(); }}
-          >
-            <Icon name="alert" size={18} />
-            <span>На проверке</span>
-            {manualCount > 0 && <span className="nav-count">{manualCount}</span>}
-          </button>
         </nav>
 
         <div className="sidebar-bottom">

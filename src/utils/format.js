@@ -9,7 +9,7 @@ export function formatDate(value, options = {}) {
 }
 
 export function statusLabel(status) {
-  return ({ new: 'Новый', manual: 'На проверке', done: 'Обработан' })[status] || 'Новый';
+  return ({ new: 'Новый', done: 'Обработан' })[status] || 'Новый';
 }
 
 export function sentimentLabel(sentiment) {

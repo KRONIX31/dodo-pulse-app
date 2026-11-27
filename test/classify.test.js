@@ -1,35 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyReview, CATEGORIES, getCategoryInfo } from '../shared/classify.js';
+import { CATEGORIES, SENTIMENTS, isValidCategory, normalizeClassification } from '../shared/classify.js';
 
-test('распознаёт задержку доставки', () => {
-  assert.equal(classifyReview('Курьер задержался на 40 минут').category, 'Доставка');
-});
+const validResult = {
+  category: 'Качество заказа',
+  sentiment: 'negative',
+  confidence: 84,
+  critical: false,
+  reason: 'Гость жалуется на холодную пиццу.',
+};
 
-test('выделяет критичный сигнал безопасности', () => {
-  const result = classifyReview('В коробке обнаружили кусок пластика');
-  assert.equal(result.category, 'Безопасность');
-  assert.equal(result.critical, true);
-});
-
-test('распознаёт проблему с промокодом', () => {
-  assert.equal(classifyReview('Промокод не применился при оплате').category, 'Оплата и промокоды');
-});
-
-test('не делает уверенный вывод по незнакомому тексту', () => {
-  const result = classifyReview('Заказ был обычным, без особых замечаний');
-  assert.equal(result.category, 'Другое');
-  assert.ok(result.confidence < 70);
-});
-
-test('список категорий содержит все темы и «Другое»', () => {
+test('справочник содержит категории MVP', () => {
+  assert.ok(CATEGORIES.includes('Безопасность'));
+  assert.ok(CATEGORIES.includes('Сервис'));
   assert.ok(CATEGORIES.includes('Доставка'));
-  assert.ok(CATEGORIES.includes('Похвала'));
-  assert.equal(CATEGORIES[CATEGORIES.length - 1], 'Другое');
+  assert.equal(CATEGORIES.at(-1), 'Другое');
+  assert.deepEqual(SENTIMENTS, ['negative', 'neutral', 'positive']);
 });
 
-test('ручной выбор категории даёт корректную тональность и критичность', () => {
-  assert.equal(getCategoryInfo('Похвала').sentiment, 'positive');
-  assert.equal(getCategoryInfo('Безопасность').critical, true);
-  assert.equal(getCategoryInfo('Другое').sentiment, 'neutral');
+test('валидный ответ модели нормализуется', () => {
+  assert.deepEqual(normalizeClassification(validResult), validResult);
+});
+
+test('неизвестная категория отклоняется', () => {
+  assert.throws(() => normalizeClassification({ ...validResult, category: 'Проблемы' }));
+});
+
+test('некорректная тональность отклоняется', () => {
+  assert.throws(() => normalizeClassification({ ...validResult, sentiment: 'mixed' }));
+});
+
+test('уверенность ограничена диапазоном 0–100', () => {
+  assert.throws(() => normalizeClassification({ ...validResult, confidence: 120 }));
+});
+
+test('критичный признак не сохраняется для позитивного отзыва', () => {
+  const result = normalizeClassification({ ...validResult, sentiment: 'positive', critical: true });
+  assert.equal(result.critical, false);
+});
+
+test('ручной справочник принимает только известные категории', () => {
+  assert.equal(isValidCategory('Безопасность'), true);
+  assert.equal(isValidCategory('Другая категория'), false);
 });
